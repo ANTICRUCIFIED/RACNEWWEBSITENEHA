@@ -24,6 +24,19 @@ export interface BlogPost {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
+    id: 'cdsco-form-md-42-wholesale-license-step-by-step-guide',
+    title: 'CDSCO Form MD-42 Wholesale License: Step-by-Step Guide',
+    excerpt: 'Complete roadmap for obtaining a CDSCO Form MD-42 medical device wholesale license, including storage norms, documentation, and timelines.',
+    image: 'https://anticrucified.github.io/MyWebP_Images/images/blog-md42-wholesale-storage.webp',
+    date: '01 Dec 2026',
+    category: 'Regulatory',
+    author: 'RAC Forge Private Limited Team',
+    tags: ['CDSCO MD-42', 'Wholesale License', 'Medical Device Distribution', 'Indian MDR 2017'],
+    content: `## Overview of CDSCO Form MD-42
+
+Medical device distributors in India must obtain a registration certificate in Form MD-42 under the Medical Devices Rules, 2017.`
+  },
+  {
     id: 'optimizing-infrastructure-roadmap-protocols-for-cdsco-wholesale-license',
     title: 'Optimizing Infrastructure Roadmap Protocols for CDSCO Wholesale License',
     excerpt: 'An technical advisory roadmap documenting compliance, testing, and regulatory requirements.',
