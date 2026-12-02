@@ -135,7 +135,7 @@ export default function Resources() {
       />
 
       {/* Resources Hero */}
-      <section className="relative h-[440px] flex items-center pt-32 lg:pt-40 bg-brand-deep overflow-hidden">
+      <section className="relative min-h-[440px] flex items-center pt-32 lg:pt-40 pb-14 bg-brand-deep overflow-hidden">
         <div className="absolute inset-0 z-0 opacity-20">
           <img src="https://anticrucified.github.io/MyWebP_Images/images/resources-banner.png"
             alt="RAC Forge Private Limited Blogs | RAC Forge Consulting" title="RAC Forge Private Limited Blogs"

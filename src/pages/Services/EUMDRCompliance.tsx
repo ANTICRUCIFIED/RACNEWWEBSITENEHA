@@ -17,7 +17,7 @@ export default function EUMDRCompliance() {
       />
 
       {/* Hero */}
-      <section className="relative h-[400px] flex items-center pt-20 bg-brand-deep overflow-hidden">
+      <section className="relative min-h-[400px] flex items-center pt-32 sm:pt-36 pb-14 bg-brand-deep overflow-hidden">
         <div className="absolute inset-0 z-0 opacity-20">
           <img src="https://anticrucified.github.io/MyWebP_Images/images/page-service-manufacturing.webp"
             alt="EU MDR Compliance | RAC Forge" title="EU MDR Compliance"

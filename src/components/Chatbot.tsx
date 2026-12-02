@@ -385,14 +385,14 @@ ${context}
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-[60]">
+    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[60]">
       <AnimatePresence>
         {isOpen && (
           <motion.div
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="bg-white rounded-2xl shadow-2xl w-[350px] sm:w-[400px] h-[500px] flex flex-col overflow-hidden border border-gray-100 mb-4"
+            className="bg-white rounded-2xl shadow-2xl w-[min(calc(100vw-2rem),400px)] h-[min(calc(100vh-7rem),500px)] flex flex-col overflow-hidden border border-gray-100 mb-4"
           >
             {/* Header */}
             <div className="bg-[#0a3651] p-4 flex justify-between items-center text-white">

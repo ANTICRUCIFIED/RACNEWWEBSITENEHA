@@ -121,59 +121,64 @@ export default function Navbar() {
       "fixed top-0 left-0 right-0 z-50 transition-all duration-300 bg-white border-b border-gray-100",
       scrolled ? "shadow-md py-2" : "py-4 sm:py-5"
     )}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center">
-          <Link to="/" className="flex items-center group">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+        <div className="flex justify-between items-center gap-4">
+          <Link to="/" className="flex items-center group shrink-0">
             <img src="https://anticrucified.github.io/MyWebP_Images/images/logo.webp" alt="RAC Forge Medical Device Regulatory Consulting Logo" aria-label="RAC Forge Logo" title="RAC FORGE" 
               className={cn(
                 "w-auto transition-all duration-300 mix-blend-multiply",
-                scrolled ? "h-12 sm:h-14" : "h-16 sm:h-20"
+                scrolled ? "h-11 sm:h-12" : "h-14 sm:h-16"
               )}
             />
           </Link>
 
           {/* Desktop Nav */}
-          <div className="hidden lg:flex items-center space-x-6 xl:space-x-8">
+          <div className="hidden lg:flex items-center self-stretch gap-3.5 xl:gap-6">
             {NAV_LINKS.map((link) => (
               <div 
                 key={link.name} 
-                className="relative group shrink-0"
+                className={cn(
+                  "group shrink-0 flex items-center h-full",
+                  !link.dropdown && "relative"
+                )}
                 onMouseEnter={() => link.dropdown && setActiveDropdown(link.name)}
                 onMouseLeave={() => link.dropdown && setActiveDropdown(null)}
               >
                 <Link 
                   to={link.path}
-                  className="font-bold text-sm uppercase tracking-wider transition-colors flex items-center text-brand-deep hover:text-brand-teal whitespace-nowrap shrink-0"
+                  className="font-bold text-xs xl:text-sm uppercase tracking-wide xl:tracking-wider transition-colors flex items-center text-brand-deep hover:text-brand-teal whitespace-nowrap shrink-0 py-2"
                 >
                   {link.name}
-                  {link.dropdown && <ChevronDown className="ml-1 w-4 h-4" />}
+                  {link.dropdown && <ChevronDown className="ml-1 w-3.5 h-3.5 xl:w-4 xl:h-4" />}
                 </Link>
 
                 {link.dropdown && (
                   <AnimatePresence>
                     {activeDropdown === link.name && (
                       <motion.div
-                        initial={{ opacity: 0, y: 10 }}
+                        initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        className="absolute top-full left-1/2 -translate-x-1/2 pt-6 w-[1240px]"
+                        exit={{ opacity: 0, y: 8 }}
+                        transition={{ duration: 0.18 }}
+                        className="absolute top-full left-4 right-4 sm:left-6 sm:right-6 lg:left-8 lg:right-8 pt-3 z-50"
                       >
-                        <div className="bg-white rounded-[2.5rem] shadow-2xl border border-gray-100 p-8 grid grid-cols-5 gap-5">
+                        <div className="bg-white rounded-3xl shadow-2xl border border-gray-100 p-5 xl:p-7 max-h-[calc(100vh-110px)] overflow-y-auto grid grid-cols-3 xl:grid-cols-5 gap-5 xl:gap-6">
                           {link.dropdown.map((section) => (
-                            <div key={section.title} className="space-y-6">
-                              <div className="flex items-center space-x-3">
-                                <div className="p-2 bg-gray-50 rounded-lg">{section.icon}</div>
-                                <h4 className="font-black text-brand-deep text-lg leading-tight">{section.title}</h4>
+                            <div key={section.title} className="space-y-4 min-w-0">
+                              <div className="flex items-center gap-2.5 pb-2.5 border-b border-gray-100">
+                                <div className="p-1.5 bg-gray-50 rounded-lg shrink-0">{section.icon}</div>
+                                <h4 className="font-black text-brand-deep text-sm xl:text-[15px] leading-snug">{section.title}</h4>
                               </div>
-                              <ul className="space-y-3 pl-11">
+                              <ul className="space-y-2.5">
                                 {section.items.map((item) => (
                                   <li key={item.name}>
                                     <Link 
                                       to={item.path}
-                                      className="text-gray-600 hover:text-brand-teal text-sm font-bold transition-colors flex items-center group/item"
+                                      onClick={() => setActiveDropdown(null)}
+                                      className="text-gray-600 hover:text-brand-teal text-xs xl:text-[13px] leading-snug font-bold transition-colors flex items-start justify-between gap-1.5 group/item"
                                     >
-                                      {item.name}
-                                      <ArrowRight className="ml-2 w-3 h-3 opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-1 transition-all" />
+                                      <span>{item.name}</span>
+                                      <ArrowRight className="w-3 h-3 mt-0.5 shrink-0 opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0.5 transition-all" />
                                     </Link>
                                   </li>
                                 ))}
@@ -190,18 +195,18 @@ export default function Navbar() {
             {/* Desktop Search Button Trigger */}
             <button
               onClick={() => setIsSearchOpen(true)}
-              className="flex items-center space-x-2 text-gray-400 hover:text-brand-teal px-3.5 py-2 rounded-full border border-gray-150 bg-gray-50/50 hover:bg-white hover:border-brand-teal/30 hover:shadow-sm cursor-pointer transition-all group scale-95"
+              className="flex items-center gap-1.5 text-gray-400 hover:text-brand-teal px-2.5 xl:px-3.5 py-2 rounded-full border border-gray-200 bg-gray-50/50 hover:bg-white hover:border-brand-teal/30 hover:shadow-sm cursor-pointer transition-all group shrink-0"
               title="Search directory (⌘K)"
               aria-label="Open search"
             >
-              <Search size={14} className="text-gray-400 group-hover:text-brand-teal transition-colors" />
-              <span className="text-xs font-black uppercase tracking-wider text-gray-500 group-hover:text-brand-teal transition-colors">Search</span>
-              <kbd className="hidden xl:inline-flex items-center text-[10px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded border border-gray-250">⌘K</kbd>
+              <Search size={14} className="text-gray-400 group-hover:text-brand-teal transition-colors shrink-0" />
+              <span className="text-xs font-black uppercase tracking-wider text-gray-500 group-hover:text-brand-teal transition-colors whitespace-nowrap">Search</span>
+              <kbd className="hidden xl:inline-flex items-center text-[10px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200">⌘K</kbd>
             </button>
 
             <Link 
               to="/contact" 
-              className="bg-brand-teal text-white px-8 py-3 rounded-full font-bold text-sm uppercase tracking-widest hover:bg-brand-deep transition-all shadow-lg shadow-brand-teal/20 transform hover:scale-105 active:scale-95"
+              className="bg-brand-teal text-white px-4 xl:px-6 py-2.5 xl:py-3 rounded-full font-bold text-xs xl:text-sm uppercase tracking-wider xl:tracking-widest hover:bg-brand-deep transition-all shadow-lg shadow-brand-teal/20 transform hover:scale-105 active:scale-95 whitespace-nowrap shrink-0"
             >
               Get Consultation
             </Link>
