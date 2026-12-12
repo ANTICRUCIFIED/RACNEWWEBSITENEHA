@@ -73,30 +73,46 @@ export default function Home() {
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(formData)
+        body: JSON.stringify({
+          firstName: formData.firstName.trim(),
+          lastName: formData.lastName.trim(),
+          email: formData.email.trim(),
+          phoneNumber: formData.phoneNumber.trim(),
+          subject: formData.subject.trim(),
+          message: formData.message.trim(),
+          inquiryType: 'consultation',
+          portal: 'contact'
+        })
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('text/html')) {
+        throw new Error('Server endpoint unavailable. Please email info@racforge.com directly.');
+      }
+
       if (!response.ok) {
-        let errorMessage = 'Server responded with an error';
+        let errorMessage = `Server Error (${response.status}: ${response.statusText || 'Request failed'})`;
         try {
           const errorData = await response.json();
           errorMessage = errorData.error || errorData.message || errorMessage;
-          if (errorData.details) {
+          if (errorData.details && errorData.details !== errorMessage) {
             errorMessage += ` (${errorData.details})`;
           }
         } catch (jsonErr) {
           try {
             const textData = await response.text();
-            if (textData && textData.length < 200) {
+            if (textData && textData.length < 300) {
               errorMessage = textData;
-            } else {
-              errorMessage = `Server Error (${response.status}: ${response.statusText})`;
             }
-          } catch (textErr) {
-            errorMessage = `Server Error (${response.status})`;
-          }
+          } catch (textErr) {}
         }
         throw new Error(errorMessage);
+      }
+
+      const result = await response.json();
+      if (!result?.success || result?.emailSent === false) {
+        const detail = result?.details ? ` (${result.details})` : '';
+        throw new Error((result?.error || 'Email dispatch did not complete.') + detail);
       }
 
       setIsSubmitted(true);

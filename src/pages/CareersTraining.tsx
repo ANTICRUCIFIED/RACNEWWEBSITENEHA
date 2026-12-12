@@ -144,7 +144,8 @@ export default function CareersTraining() {
           phoneNumber: formData.phoneNumber.trim(),
           subject: `Freelance BDM Application - ${formData.background}`,
           message: compiledMessage,
-          inquiryType: 'bdm_application'
+          inquiryType: 'bdm_application',
+          portal: 'careers'
         })
       });
 
@@ -154,12 +155,28 @@ export default function CareersTraining() {
       }
 
       if (!response.ok) {
-        let errMessage = `Submission failed (${response.status})`;
+        let errMessage = `Submission failed (${response.status}: ${response.statusText || 'Request failed'})`;
         try {
           const data = await response.json();
-          errMessage = data.error || data.details || errMessage;
-        } catch (_) {}
+          errMessage = data.error || data.message || errMessage;
+          if (data.details && data.details !== errMessage) {
+            errMessage += ` (${data.details})`;
+          }
+        } catch (_) {
+          try {
+            const textData = await response.text();
+            if (textData && textData.length < 300) {
+              errMessage = textData;
+            }
+          } catch (_) {}
+        }
         throw new Error(errMessage);
+      }
+
+      const result = await response.json();
+      if (!result?.success || result?.emailSent === false) {
+        const detail = result?.details ? ` (${result.details})` : '';
+        throw new Error((result?.error || 'Notification email dispatch did not complete.') + detail);
       }
 
       setSubmitted(true);
