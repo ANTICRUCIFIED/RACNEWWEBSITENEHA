@@ -1,0 +1,65 @@
+name: Build and Deploy Corporate Website to VAIO Server
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      TARGET_DIR: /var/www/website
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Point API base URL to same-origin VAIO proxy
+        run: |
+          python3 - << "PY"
+          import pathlib
+          p = pathlib.Path("src/lib/utils.ts")
+          if p.exists():
+              p.write_text(p.read_text().replace("https://racnewwebsiteneha.vercel.app", ""))
+          PY
+
+      - name: Install dependencies and build
+        env:
+          VITE_API_BASE_URL: ""
+        run: |
+          npm install --legacy-peer-deps
+          npm run build
+
+      - name: Connect to Tailscale network
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          ping: ${{ secrets.VAIO_TAILSCALE_IP }}
+
+      - name: Sync static dist/ and backend source to VAIO
+        env:
+          SSH_KEY: ${{ secrets.VAIO_SSH_KEY }}
+          SERVER_IP: ${{ secrets.VAIO_TAILSCALE_IP }}
+        run: |
+          mkdir -p ~/.ssh
+          printf "%s\n" "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          rsync -az --delete \
+            --exclude ".git" \
+            --exclude "server.cjs" \
+            --exclude "server.cjs.map" \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
+            dist/ "racforge@${SERVER_IP}:${TARGET_DIR}/"
+          rsync -az --delete \
+            --exclude ".git" \
+            --exclude "node_modules" \
+            --exclude "dist" \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
+            ./ "racforge@${SERVER_IP}:/tmp/website-stage/"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "racforge@${SERVER_IP}" \
+            "sudo /usr/local/bin/vaio-portal-deploy.sh website /tmp/website-stage/"
