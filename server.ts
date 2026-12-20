@@ -10,7 +10,8 @@ import { upload, processDocument, retrieveRelevantContext, documentStore, preloa
 import { BLOG_POSTS } from './src/data/blogDataWithAdditional';
 import { ADDITIONAL_BLOG_POSTS } from './src/data/additionalBlogData';
 import admin from 'firebase-admin';
-import { dispatchContactWorkflowEmails, MailBridgeError, type MailPortal } from './api/mailBridge';
+import { dispatchContactWorkflowEmails, dispatchContactWorkflowLeg, type MailPortal, type ContactSubmissionInput } from './api/mailBridge';
+import { submitLocalContact } from './api/contactDelivery';
 
 dotenv.config();
 
@@ -957,119 +958,63 @@ Draft responses thoughtfully based only on the query contexts provided and your 
 
       const resolvedPortal: MailPortal = isBdmApplication ? 'careers' : 'contact';
 
-      // 1. Store the inquiry in Firebase Firestore if enabled, or local fallback file
-      let storedInFirestore = false;
-      let storedLocally = false;
-      if (isFirebaseEnabled && firestoreDb) {
+      const input: ContactSubmissionInput = {
+        firstName: cleanFirstName, lastName: cleanLastName, email: cleanEmail,
+        phoneNumber: cleanPhone, subject: cleanSubject, message: cleanMessage,
+        isBdmApplication, portal: resolvedPortal,
+      };
+
+      // OCI is a single-process local deployment; do not use Firestore if explicitly disabled.
+      if (!isFirebaseEnabled || !firestoreDb) {
         try {
-          await firestoreDb.collection('contact_inquiries').add({
-            firstName: cleanFirstName,
-            lastName: cleanLastName,
-            email: cleanEmail,
-            phoneNumber: cleanPhone,
-            subject: cleanSubject,
-            message: cleanMessage,
-            inquiryType: isBdmApplication ? 'bdm_application' : 'consultation',
-            portal: resolvedPortal,
-            createdAt: admin.firestore.FieldValue.serverTimestamp()
-          });
-          storedInFirestore = true;
-          console.log('Successfully saved contact inquiry to Firestore.');
-        } catch (firestoreError) {
-          console.error('Failed to save contact inquiry to Firestore:', firestoreError);
-        }
-      } else {
-        try {
-          const inquiriesDir = process.env.RACFORGE_WEBSITE_DATA_DIR || '/var/lib/racforge-website';
-          if (!fs.existsSync(inquiriesDir)) {
-            fs.mkdirSync(inquiriesDir, { recursive: true });
-          }
-          const inquiriesFile = path.join(inquiriesDir, 'contactInquiries.json');
-          let inquiries = [];
-          if (fs.existsSync(inquiriesFile)) {
-            try {
-              inquiries = JSON.parse(fs.readFileSync(inquiriesFile, 'utf8'));
-              if (!Array.isArray(inquiries)) throw new Error('Invalid enquiry storage format');
-            } catch (pErr) {
-              throw new Error('Existing enquiry storage cannot be parsed; refusing to overwrite');
-            }
-          }
-          inquiries.push({
-            firstName: cleanFirstName,
-            lastName: cleanLastName,
-            email: cleanEmail,
-            phoneNumber: cleanPhone,
-            subject: cleanSubject,
-            message: cleanMessage,
-            inquiryType: isBdmApplication ? 'bdm_application' : 'consultation',
-            portal: resolvedPortal,
-            createdAt: new Date().toISOString()
-          });
-          const temporaryFile = `${inquiriesFile}.${process.pid}.tmp`;
-          try {
-            fs.writeFileSync(temporaryFile, JSON.stringify(inquiries, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-            fs.renameSync(temporaryFile, inquiriesFile);
-          } finally {
-            if (fs.existsSync(temporaryFile)) fs.unlinkSync(temporaryFile);
-          }
-          storedLocally = true;
-          console.log('Firebase is not active. Contact inquiry saved to local JSON fallback.');
-        } catch (localSaveError) {
-          console.error('Failed to save contact inquiry to local fallback file:', localSaveError);
+          const receipt = await submitLocalContact(
+            input,
+            process.env.RACFORGE_WEBSITE_DATA_DIR || '/var/lib/racforge-website',
+            dispatchContactWorkflowLeg
+          );
+          return res.status(receipt.emailSent ? 200 : 202).json(receipt);
+        } catch {
+          console.error('Contact storage operation failed; a notification will not be retried automatically.');
+          return res.status(503).json({ success: false, emailSent: false, error: 'Unable to safely save enquiry. Please try again later.' });
         }
       }
 
-      // Never dispatch email if enquiry persistence failed.
-      if (!storedInFirestore && !storedLocally) {
+      // Preserve the legacy Firestore pathway for non-OCI deployments.
+      // The single-process local receipt ledger does not cover this legacy pathway.
+      try {
+        await firestoreDb.collection('contact_inquiries').add({
+          firstName: cleanFirstName, lastName: cleanLastName, email: cleanEmail,
+          phoneNumber: cleanPhone, subject: cleanSubject, message: cleanMessage,
+          inquiryType: isBdmApplication ? 'bdm_application' : 'consultation',
+          portal: resolvedPortal, createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+      } catch {
+        console.error('Contact Firestore storage operation failed.');
         return res.status(503).json({ success: false, emailSent: false, error: 'Unable to safely save enquiry. Please try again later.' });
       }
 
-      // 2. Dispatch admin notification and user confirmation emails via server-side Mail Bridge
       try {
-        await dispatchContactWorkflowEmails({
-          firstName: cleanFirstName,
-          lastName: cleanLastName,
-          email: cleanEmail,
-          phoneNumber: cleanPhone,
-          subject: cleanSubject,
-          message: cleanMessage,
-          isBdmApplication,
-          portal: resolvedPortal,
-        });
-      } catch (mailErr: any) {
-        const statusCode = mailErr instanceof MailBridgeError ? mailErr.statusCode : 502;
-        const details = mailErr instanceof MailBridgeError ? mailErr.details : (mailErr?.message || String(mailErr));
-        const endpoint = mailErr instanceof MailBridgeError ? mailErr.endpoint : undefined;
-        console.error(
-          `Mail bridge dispatch failed: status=${statusCode} endpoint=${endpoint || 'unconfigured'} details=${details}`
-        );
-        return res.status(statusCode).json({
-          success: false,
-          storedInFirestore,
-          storedLocally,
-          emailSent: false,
-          error: mailErr?.message || 'Failed to dispatch notification email.',
-          details,
+        await dispatchContactWorkflowEmails(input);
+      } catch {
+        console.error('Contact saved in Firestore; notification requires reconciliation.');
+        return res.status(202).json({
+          success: true, storedInFirestore: true, storedLocally: false,
+          emailSent: false, deliveryStatus: 'unconfirmed', portal: resolvedPortal,
+          message: 'Submission safely received. Email confirmation is not yet verified. Do not resubmit.'
         });
       }
 
       return res.status(200).json({
-        success: true,
-        storedInFirestore,
-        storedLocally,
-        emailSent: true,
-        portal: resolvedPortal,
-        message: isBdmApplication
-          ? 'BDM application received and confirmation email dispatched successfully.'
-          : 'Inquiry received and notification email dispatched successfully.'
+        success: true, storedInFirestore: true, storedLocally: false,
+        emailSent: true, userEmailSent: true, adminEmailSent: true, portal: resolvedPortal,
+        message: 'Submission received and notifications accepted for dispatch.'
       });
     } catch (error: any) {
       console.error('Contact API processing error:', error);
       return res.status(500).json({
         success: false,
         emailSent: false,
-        error: 'Failed to process inquiry submission',
-        details: error?.message || String(error)
+        error: 'Failed to process inquiry submission'
       });
     }
   });
