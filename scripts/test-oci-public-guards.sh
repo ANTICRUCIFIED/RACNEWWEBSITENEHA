@@ -25,7 +25,7 @@ trap cleanup EXIT
 NODE_ENV=production HOST=127.0.0.1 PORT="$PORT" \
   RACFORGE_WEBSITE_DATA_DIR="$storage" RACFORGE_DEPLOYMENT=isolated-test \
   MAIL_BRIDGE_URL='' MAIL_RELAY_SECRET='' BOT_SECRET_TOKEN='' GEMINI_API_KEY='' \
-  RACFORGE_PUBLIC_AI_ENABLED=false \
+  RACFORGE_PUBLIC_AI_ENABLED=false RACFORGE_DISABLE_FIREBASE=true \
   node dist/server.cjs > "$storage/server.log" 2>&1 &
 pid=$!
 
