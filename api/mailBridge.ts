@@ -137,12 +137,13 @@ async function postToBridgeEndpoint(
   sanitizedPayload: MailBridgePayload
 ): Promise<{ response: Response; rawText: string; parsedBody: any }> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), 22000);
 
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'X-Relay-Secret': relaySecret,
@@ -153,7 +154,7 @@ async function postToBridgeEndpoint(
   } catch (networkErr: any) {
     const reason =
       networkErr?.name === 'AbortError'
-        ? 'Mail bridge request timed out after 15 seconds.'
+        ? 'Mail bridge submission outcome uncertain after 22 seconds; check the mail queue before retrying.'
         : networkErr?.message || String(networkErr);
     throw new MailBridgeError(
       'Unable to reach the email dispatch service.',
@@ -183,11 +184,16 @@ export async function dispatchViaMailBridge(payload: MailBridgePayload): Promise
 
   const sanitizedPayload: MailBridgePayload = {
     to_email: sanitizeHeaderValue(payload.to_email),
-    to_name: sanitizeHeaderValue(payload.to_name),
-    subject: sanitizeHeaderValue(payload.subject),
+    to_name: sanitizeHeaderValue(payload.to_name).slice(0, 120),
+    subject: sanitizeHeaderValue(payload.subject).slice(0, 200),
     html_body: payload.html_body,
     portal: payload.portal,
   };
+
+  if (!sanitizedPayload.subject || !sanitizedPayload.html_body || sanitizedPayload.html_body.length > 100000 ||
+      sanitizedPayload.to_email.length > 254) {
+    throw new MailBridgeError('Invalid mail dispatch payload.', 400, 'Notification exceeds the Mailbridge field limits.');
+  }
 
   let activeEndpoint = endpoint;
   let attempt = await postToBridgeEndpoint(activeEndpoint, relaySecret, sanitizedPayload);
@@ -238,7 +244,15 @@ export async function dispatchViaMailBridge(payload: MailBridgePayload): Promise
     );
   }
 
-  return parsedBody ?? { ok: true };
+  if (parsedBody?.ok !== true || parsedBody?.accepted === false || parsedBody?.partial === true) {
+    throw new MailBridgeError(
+      'Email submission not fully confirmed.',
+      502,
+      'The relay did not confirm complete acceptance. Check the mail queue before retrying.',
+      activeEndpoint
+    );
+  }
+  return parsedBody;
 }
 
 export function buildAdminNotificationFragment(input: ContactSubmissionInput): string {
