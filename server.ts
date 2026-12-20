@@ -938,7 +938,7 @@ Draft responses thoughtfully based only on the query contexts provided and your 
         }
       } else {
         try {
-          const inquiriesDir = path.join(process.cwd(), 'src', 'data');
+          const inquiriesDir = process.env.RACFORGE_WEBSITE_DATA_DIR || '/var/lib/racforge-website';
           if (!fs.existsSync(inquiriesDir)) {
             fs.mkdirSync(inquiriesDir, { recursive: true });
           }
@@ -947,8 +947,9 @@ Draft responses thoughtfully based only on the query contexts provided and your 
           if (fs.existsSync(inquiriesFile)) {
             try {
               inquiries = JSON.parse(fs.readFileSync(inquiriesFile, 'utf8'));
+              if (!Array.isArray(inquiries)) throw new Error('Invalid enquiry storage format');
             } catch (pErr) {
-              inquiries = [];
+              throw new Error('Existing enquiry storage cannot be parsed; refusing to overwrite');
             }
           }
           inquiries.push({
@@ -962,12 +963,23 @@ Draft responses thoughtfully based only on the query contexts provided and your 
             portal: resolvedPortal,
             createdAt: new Date().toISOString()
           });
-          fs.writeFileSync(inquiriesFile, JSON.stringify(inquiries, null, 2), 'utf8');
+          const temporaryFile = `${inquiriesFile}.${process.pid}.tmp`;
+          try {
+            fs.writeFileSync(temporaryFile, JSON.stringify(inquiries, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+            fs.renameSync(temporaryFile, inquiriesFile);
+          } finally {
+            if (fs.existsSync(temporaryFile)) fs.unlinkSync(temporaryFile);
+          }
           storedLocally = true;
           console.log('Firebase is not active. Contact inquiry saved to local JSON fallback.');
         } catch (localSaveError) {
           console.error('Failed to save contact inquiry to local fallback file:', localSaveError);
         }
+      }
+
+      // Never dispatch email if enquiry persistence failed.
+      if (!storedInFirestore && !storedLocally) {
+        return res.status(503).json({ success: false, emailSent: false, error: 'Unable to safely save enquiry. Please try again later.' });
       }
 
       // 2. Dispatch admin notification and user confirmation emails via server-side Mail Bridge
