@@ -91,6 +91,7 @@ export default function CareersTraining() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [confirmationAccepted, setConfirmationAccepted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const scrollToApply = () => {
@@ -174,11 +175,12 @@ export default function CareersTraining() {
       }
 
       const result = await response.json();
-      if (!result?.success || result?.emailSent === false) {
+      if (!result?.success) {
         const detail = result?.details ? ` (${result.details})` : '';
         throw new Error((result?.error || 'Notification email dispatch did not complete.') + detail);
       }
 
+      setConfirmationAccepted(result?.userEmailSent === true || result?.emailSent === true);
       setSubmitted(true);
       setFormData({
         firstName: '',
@@ -695,7 +697,7 @@ export default function CareersTraining() {
                     <div className="space-y-2 max-w-md mx-auto">
                       <h3 className="text-2xl font-bold text-brand-deep">Application Received</h3>
                       <p className="text-sm text-slate-600 leading-relaxed">
-                        Thank you for applying for the Freelance Business Development Manager (BDM) opportunity. We have emailed you the detailed Job Description and onboarding pathway. Because we receive a large number of applications daily, please be patient while our team reviews your profile and contacts you. If you agree with the role, you can sign up on our Training Portal meanwhile to get started.
+                        Thank you for applying for the Freelance Business Development Manager (BDM) opportunity. {confirmationAccepted ? 'Your confirmation email was accepted for dispatch.' : 'Your application has been saved, but email confirmation is not verified. Please do not resubmit.'} Our team will review your profile and contact you. You can sign up on our Training Portal meanwhile to get started.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
