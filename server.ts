@@ -382,7 +382,7 @@ Please write what specific area you would like detailed guidance on!
 
   try {
     const fbConfigPath = path.join(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(fbConfigPath)) {
+    if (process.env.RACFORGE_DISABLE_FIREBASE !== 'true' && fs.existsSync(fbConfigPath)) {
       const configData = JSON.parse(fs.readFileSync(fbConfigPath, 'utf8'));
       if (configData && configData.projectId && configData.projectId !== 'remixed-project-id') {
         if (admin.apps.length === 0) {
@@ -776,7 +776,6 @@ Draft responses thoughtfully based only on the query contexts provided and your 
       };
 
       let result = null;
-      let lastError: any = null;
 
       try {
         const ai = getGoogleGenAI(apiKey);
@@ -794,7 +793,6 @@ Draft responses thoughtfully based only on the query contexts provided and your 
             }
           } catch (modelError: any) {
             console.warn(`[VELO status] Model ${modelInstance} failed:`, modelError?.message || modelError);
-            lastError = modelError;
           }
         }
 
@@ -814,13 +812,11 @@ Draft responses thoughtfully based only on the query contexts provided and your 
               }
             } catch (modelError: any) {
               console.warn(`[VELO status] Discovered model ${modelInstance} failed:`, modelError?.message || modelError);
-              lastError = modelError;
-            }
+              }
           }
         }
       } catch (initError: any) {
         console.warn('VELO: GoogleGenAI SDK client initialization failed:', initError?.message || initError);
-        lastError = initError;
       }
 
       if (result && result.text) {
