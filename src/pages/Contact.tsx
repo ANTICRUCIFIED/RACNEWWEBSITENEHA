@@ -25,6 +25,7 @@ export default function Contact() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [confirmationAccepted, setConfirmationAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -76,11 +77,12 @@ export default function Contact() {
       }
 
       const result = await response.json();
-      if (!result?.success || result?.emailSent === false) {
+      if (!result?.success) {
         const detail = result?.details ? ` (${result.details})` : '';
         throw new Error((result?.error || 'Email dispatch did not complete.') + detail);
       }
 
+      setConfirmationAccepted(result?.userEmailSent === true || result?.emailSent === true);
       setIsSubmitted(true);
       setFormData({
         firstName: '',
@@ -460,9 +462,9 @@ export default function Contact() {
                         <div className="w-24 h-24 bg-brand-teal/10 rounded-full flex items-center justify-center text-brand-teal mb-8">
                           <CheckCircle2 size={64} />
                         </div>
-                        <h3 className="text-3xl font-black text-brand-deep mb-4">Message Sent Securely</h3>
+                        <h3 className="text-3xl font-black text-brand-deep mb-4">Message Received</h3>
                         <p className="text-gray-600 text-lg max-w-sm mb-10">
-                          Thank you for reaching out. Our regulatory experts will review your inquiry and get back to you within 24-48 hours.
+                          Thank you for reaching out. Our regulatory experts will review your inquiry. {confirmationAccepted ? 'Your confirmation email was accepted for dispatch.' : 'Your enquiry is saved, but email confirmation is not verified. Please do not resubmit.'}
                         </p>
                         <button 
                           onClick={() => setIsSubmitted(false)}
