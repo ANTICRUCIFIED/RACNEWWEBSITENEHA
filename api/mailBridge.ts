@@ -236,7 +236,9 @@ export async function dispatchViaMailBridge(payload: MailBridgePayload): Promise
     );
   }
 
-  if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody) || parsedBody.ok === false || parsedBody.success === false) {
+  // The OCI bridge explicitly distinguishes full acceptance from partial or unknown submission.
+  if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody) ||
+      parsedBody.ok !== true || parsedBody.accepted !== true || parsedBody.partial !== false) {
     throw new MailBridgeError('Email dispatch acceptance could not be verified.', 502, 'Unexpected bridge response.', activeEndpoint);
   }
   return parsedBody;
