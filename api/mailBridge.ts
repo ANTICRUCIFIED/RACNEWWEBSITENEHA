@@ -143,6 +143,7 @@ async function postToBridgeEndpoint(
   try {
     response = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'X-Relay-Secret': relaySecret,
@@ -179,7 +180,7 @@ async function postToBridgeEndpoint(
 }
 
 export async function dispatchViaMailBridge(payload: MailBridgePayload): Promise<unknown> {
-  const { endpoint, originFallbackEndpoint, relaySecret } = resolveBridgeEndpoint();
+  const { endpoint, relaySecret } = resolveBridgeEndpoint();
 
   const sanitizedPayload: MailBridgePayload = {
     to_email: sanitizeHeaderValue(payload.to_email),
@@ -189,13 +190,9 @@ export async function dispatchViaMailBridge(payload: MailBridgePayload): Promise
     portal: payload.portal,
   };
 
-  let activeEndpoint = endpoint;
-  let attempt = await postToBridgeEndpoint(activeEndpoint, relaySecret, sanitizedPayload);
-
-  if (attempt.response.status === 404 && originFallbackEndpoint) {
-    activeEndpoint = originFallbackEndpoint;
-    attempt = await postToBridgeEndpoint(activeEndpoint, relaySecret, sanitizedPayload);
-  }
+  const activeEndpoint = endpoint;
+  // Do not resend a notification through an alternate endpoint automatically.
+  const attempt = await postToBridgeEndpoint(activeEndpoint, relaySecret, sanitizedPayload);
 
   const { response, rawText, parsedBody } = attempt;
 
@@ -238,7 +235,10 @@ export async function dispatchViaMailBridge(payload: MailBridgePayload): Promise
     );
   }
 
-  return parsedBody ?? { ok: true };
+  if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody) || parsedBody.ok === false || parsedBody.success === false) {
+    throw new MailBridgeError('Email dispatch acceptance could not be verified.', 502, 'Unexpected bridge response.', activeEndpoint);
+  }
+  return parsedBody;
 }
 
 export function buildAdminNotificationFragment(input: ContactSubmissionInput): string {
@@ -369,10 +369,7 @@ export function buildUserConfirmationFragment(input: ContactSubmissionInput): st
 `.trim();
 }
 
-export async function dispatchContactWorkflowEmails(input: ContactSubmissionInput): Promise<{
-  adminEmailSent: boolean;
-  userEmailSent: boolean;
-}> {
+export async function dispatchContactWorkflowLeg(leg: 'admin' | 'user', input: ContactSubmissionInput): Promise<unknown> {
   const adminRecipient = isNonEmptyEnv(process.env.ADMIN_NOTIFICATION_EMAIL)
     ? process.env.ADMIN_NOTIFICATION_EMAIL.trim()
     : 'support@racforge.com';
@@ -399,9 +396,15 @@ export async function dispatchContactWorkflowEmails(input: ContactSubmissionInpu
     portal: input.portal,
   };
 
-  await dispatchViaMailBridge(adminPayload);
-  await dispatchViaMailBridge(userPayload);
+  return dispatchViaMailBridge(leg === 'admin' ? adminPayload : userPayload);
+}
 
+export async function dispatchContactWorkflowEmails(input: ContactSubmissionInput): Promise<{
+  adminEmailSent: boolean;
+  userEmailSent: boolean;
+}> {
+  await dispatchContactWorkflowLeg('admin', input);
+  await dispatchContactWorkflowLeg('user', input);
   return {
     adminEmailSent: true,
     userEmailSent: true,
