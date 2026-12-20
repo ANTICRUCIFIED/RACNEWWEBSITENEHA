@@ -19,9 +19,39 @@ async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
   const HOST = process.env.HOST || '127.0.0.1';
 
-  // Use explicit manual CORS headers with precise support for credentials and instant preflight resolution
-  app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json());
+  const production = process.env.NODE_ENV === 'production';
+  const publicAiEnabled = !production || process.env.RACFORGE_PUBLIC_AI_ENABLED === 'true';
+  const allowedOrigins = new Set(['https://www.racforge.com', 'https://racforge.com']);
+  app.disable('x-powered-by');
+  app.use(cors({
+    origin: (origin, callback) => callback(null, !origin || !production || allowedOrigins.has(origin)),
+    credentials: true,
+  }));
+
+  // The build output contains the Node bundle and may contain an old RAG cache.
+  // Reject access before any static-file or SPA fallback middleware.
+  app.use((req, res, next) => {
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(req.path);
+    } catch {
+      return res.status(400).end();
+    }
+    const slashPath = decodedPath.replace(/\\/g, '/');
+    const segments = [...slashPath.toLowerCase().split('/'), ...path.posix.normalize(slashPath).toLowerCase().split('/')];
+    if (segments.some(segment =>
+      segment === 'server.cjs' ||
+      segment === 'documents_cache.json' ||
+      segment === 'contactinquiries.json' ||
+      segment === 'continuous_learning.txt' ||
+      segment.endsWith('.map') ||
+      segment.startsWith('.')
+    )) {
+      return res.status(404).end();
+    }
+    next();
+  });
+  app.use(express.json({ limit: '100kb' }));
 
   // SSL / HTTPS redirect middleware to satisfy SEO checklist (only redirects GET/HEAD requests to prevent breaking POST API fetches, and excludes all /api/ pathways)
   app.use((req, res, next) => {
@@ -340,6 +370,8 @@ Please write what specific area you would like detailed guidance on!
     res.json({
       status: 'ok',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      publicAiEnabled,
+      deployment: process.env.RACFORGE_DEPLOYMENT || 'unspecified',
       timestamp: new Date().toISOString()
     });
   });
@@ -565,7 +597,10 @@ Please write what specific area you would like detailed guidance on!
   app.post('/api/posts', async (req, res) => {
     try {
       const botSecret = process.env.BOT_SECRET_TOKEN;
-      if (botSecret) {
+      if (!botSecret?.trim()) {
+        return res.status(503).json({ error: 'Blog publishing is not configured.' });
+      }
+      {
         const authHeader = req.headers.authorization || '';
         const xBotToken = req.headers['x-bot-token'] || '';
         const bodyToken = req.body.token || '';
@@ -657,7 +692,16 @@ Please write what specific area you would like detailed guidance on!
     let context = '';
     try {
       const { messages = [], userMessage, apiKey } = req.body || {};
-      try {
+      if (typeof userMessage !== 'string' || !userMessage.trim() || userMessage.length > 8000 ||
+          !Array.isArray(messages) || messages.length > 40 || messages.some((m: any) =>
+            !m || !['user', 'model'].includes(m.role) || typeof m.text !== 'string' || m.text.length > 16000)) {
+        return res.status(400).json({ error: 'Invalid chat message or history.' });
+      }
+      if (!publicAiEnabled) {
+        return res.json({ text: getLocalFallbackResponse(userMessage), isFallback: true, fallbackReason: 'Live AI is not enabled for this website.' });
+      }
+      // The public website must not retrieve unreviewed uploads or past visitor chats.
+      if (!production) try {
         if (documentStore.length === 0) {
           console.log('Document store is empty, initializing preloading for static files...');
           let aiClient;
@@ -780,20 +824,17 @@ Draft responses thoughtfully based only on the query contexts provided and your 
       }
 
       if (result && result.text) {
-        // Continuous learning: Save successful online interactions
-        await appendLearnedKnowledge(userMessage, result.text);
+        // Public visitor messages must not become shared knowledge or public cache content.
+        if (!production) await appendLearnedKnowledge(userMessage, result.text);
         res.json({ text: result.text });
       } else {
-        const fallbackReason = !process.env.GEMINI_API_KEY && !apiKey
-          ? 'GEMINI_API_KEY is not configured on the server.'
-          : (lastError?.message || 'All Gemini models failed or were rate-limited.');
-        console.warn('VELO: Activating local intelligence response. Reason:', fallbackReason);
+        console.warn('VELO: Activating local intelligence response.');
         let fallbackResponse = getLocalFallbackResponse(userMessage);
 
         if (context) {
           fallbackResponse = `I am currently operating in **Local Offline Mode** (connecting to the core API models was unsuccessful). However, based on our internal regulatory knowledge base, here is some relevant information:\n\n${context}\n\n---\n\n${fallbackResponse}`;
         }
-        res.json({ text: fallbackResponse, isFallback: true, fallbackReason });
+        res.json({ text: fallbackResponse, isFallback: true, fallbackReason: 'Live AI temporarily unavailable.' });
       }
     } catch (err: any) {
       console.error('Core Chat API Error occurred:', err);
@@ -803,14 +844,15 @@ Draft responses thoughtfully based only on the query contexts provided and your 
         if (context) {
           fallbackText = `I am currently operating in **Local Offline Mode** (connecting to the core API models was unsuccessful). However, based on our internal regulatory knowledge base, here is some relevant information:\n\n${context}\n\n---\n\n${fallbackText}`;
         }
-        res.json({ text: fallbackText, isFallback: true, fallbackReason: err?.message || String(err) });
+        res.json({ text: fallbackText, isFallback: true, fallbackReason: 'Live AI temporarily unavailable.' });
       } catch (innerErr) {
-        res.status(500).json({ error: 'Failed to generate response', details: String(err) });
+        res.status(500).json({ error: 'Failed to generate response' });
       }
     }
   });
 
   app.post('/api/generate-image', async (req, res) => {
+    if (!publicAiEnabled) return res.status(503).json({ error: 'Public image generation is disabled.' });
     try {
       const { prompt, size, apiKey } = req.body;
       const ai = getGoogleGenAI(apiKey);
@@ -863,7 +905,10 @@ Draft responses thoughtfully based only on the query contexts provided and your 
     }
   });
 
-  app.post('/api/upload', upload.single('file'), async (req, res) => {
+  app.post('/api/upload', (req, res, next) => {
+    if (production) return res.status(403).json({ error: 'Public document uploads are disabled pending isolated storage.' });
+    next();
+  }, upload.single('file'), async (req, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: 'No file uploaded' });
@@ -1091,6 +1136,9 @@ Draft responses thoughtfully based only on the query contexts provided and your 
     }
   });
 
+  // Unknown API URLs must not return a successful HTML application shell.
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -1127,6 +1175,7 @@ Draft responses thoughtfully based only on the query contexts provided and your 
 
   app.listen(PORT, HOST, () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (production) return;
     try {
       const ai = getGoogleGenAI();
       preloadStaticDocuments(ai).then((chunks) => {
