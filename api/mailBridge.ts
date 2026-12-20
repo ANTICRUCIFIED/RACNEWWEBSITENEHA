@@ -140,6 +140,7 @@ async function postToBridgeEndpoint(
   const timeout = setTimeout(() => controller.abort(), 15000);
 
   let response: Response;
+  let rawText: string;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
@@ -151,6 +152,7 @@ async function postToBridgeEndpoint(
       body: JSON.stringify(sanitizedPayload),
       signal: controller.signal,
     });
+    rawText = await response.text();
   } catch (networkErr: any) {
     const reason =
       networkErr?.name === 'AbortError'
@@ -166,7 +168,6 @@ async function postToBridgeEndpoint(
     clearTimeout(timeout);
   }
 
-  const rawText = await response.text();
   let parsedBody: any = null;
   if (rawText) {
     try {
