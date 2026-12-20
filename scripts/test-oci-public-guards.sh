@@ -73,6 +73,25 @@ check INVALID_STORAGE 503 -X POST "$BASE/api/contact" -H 'Content-Type: applicat
 python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["success"] is False and d["emailSent"] is False and "safely save" in d["error"]' < "$storage/response"
 grep -qx 'invalid-json' "$storage/contactInquiries.json"
 
+printf '[]\n' > "$storage/contactInquiries.json"
+payload='{"firstName":"Synthetic","lastName":"Retry","email":"test@example.invalid","phoneNumber":"0000000000","subject":"Retry guard","message":"Synthetic test only"}'
+check SAVED_WITHOUT_MAIL 202 -X POST "$BASE/api/contact" -H 'Content-Type: application/json' -d "$payload"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["success"] and d["storedLocally"] and not d["emailSent"] and not d["duplicate"]' < "$storage/response"
+cp "$storage/response" "$storage/first.json"
+check DUPLICATE_RECEIPT 202 -X POST "$BASE/api/contact" -H 'Content-Type: application/json' -d "$payload"
+python3 - "$storage" <<'PYTHON'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+first = json.loads((p / 'first.json').read_text())
+repeat = json.loads((p / 'response').read_text())
+records = json.loads((p / 'contactInquiries.json').read_text())
+assert repeat['duplicate'] and repeat['receiptId'] == first['receiptId']
+assert len(records) == 1
+assert records[0]['delivery'] == {'admin': 'uncertain', 'user': 'uncertain'}
+print('RETRY_GUARD_PASSED')
+PYTHON
+
 headers=$(curl --max-time 10 -sS -D - -o /dev/null -H 'Origin: https://untrusted.example.invalid' "$BASE/api/health")
 if printf '%s\n' "$headers" | grep -qi '^access-control-allow-origin:'; then
   echo 'Unexpected CORS allow header' >&2
