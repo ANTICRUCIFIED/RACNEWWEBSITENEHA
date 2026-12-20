@@ -6,7 +6,8 @@ import type { ContactSubmissionInput } from './mailBridge';
 type Leg = 'admin' | 'user';
 type State = 'pending' | 'attempting' | 'accepted' | 'uncertain';
 type Delivery = { admin: State; user: State };
-type RecordEntry = { [key: string]: unknown; receiptId?: string; requestFingerprint?: string; createdAt?: string; delivery?: Delivery };
+type Diagnostic = { code: string; upstreamStatus?: number };
+type RecordEntry = { [key: string]: unknown; receiptId?: string; requestFingerprint?: string; createdAt?: string; delivery?: Delivery; deliveryDiagnostics?: Partial<Record<Leg, Diagnostic>> };
 const retryWindow = 24 * 60 * 60 * 1000;
 
 function readRecords(file: string): RecordEntry[] {
@@ -47,12 +48,29 @@ function fingerprint(input: ContactSubmissionInput) {
   ])).digest('hex');
 }
 
-function updateDelivery(file: string, receiptId: string, leg: Leg, state: State) {
+function updateDelivery(file: string, receiptId: string, leg: Leg, state: State, diagnostic?: Diagnostic) {
   const entries = readRecords(file);
   const entry = entries.find(item => item.receiptId === receiptId);
   if (!entry?.delivery) throw new Error('Enquiry receipt not found');
   entry.delivery[leg] = state;
+  if (diagnostic) {
+    entry.deliveryDiagnostics ??= {};
+    entry.deliveryDiagnostics[leg] = diagnostic;
+  }
   saveRecords(file, entries);
+}
+
+// Only allowlisted diagnostic codes are recorded. Never retain upstream payloads,
+// secrets, email addresses, provider response fragments or arbitrary exception text.
+function classifyDispatchError(error: unknown): Diagnostic {
+  if (!(error instanceof Error) || error.name !== 'MailBridgeError') return { code: 'unexpected_dispatch_error' };
+  if (error.message === 'Email dispatch service is not configured on the server.') return { code: 'bridge_not_configured' };
+  if (error.message === 'Email dispatch service URL is invalid.' || error.message === 'Email dispatch service must use HTTPS.') return { code: 'bridge_url_invalid' };
+  if (error.message === 'Unable to reach the email dispatch service.') return { code: 'bridge_transport_failed' };
+  if (error.message === 'Email dispatch acceptance could not be verified.') return { code: 'bridge_response_unverified' };
+  const http = /^Email dispatch failed \(HTTP (\d{3})\)$/.exec(error.message);
+  if (http) return { code: 'bridge_http_rejection', upstreamStatus: Number(http[1]) };
+  return { code: 'bridge_error' };
 }
 
 function publicReceipt(entry: RecordEntry, duplicate: boolean) {
@@ -111,14 +129,16 @@ export async function submitLocalContact(
       break;
     }
     let state: State = 'uncertain';
+    let diagnostic: Diagnostic | undefined;
     try {
       await dispatch(leg, input);
       state = 'accepted';
-    } catch {
-      console.warn('Contact notification requires reconciliation', { receiptId, leg });
+    } catch (error) {
+      diagnostic = classifyDispatchError(error);
+      console.warn('Contact notification requires reconciliation', { receiptId, leg, ...diagnostic });
     }
     try {
-      updateDelivery(file, receiptId, leg, state);
+      updateDelivery(file, receiptId, leg, state, diagnostic);
       entry.delivery![leg] = state;
     } catch {
       console.error('Contact notification result could not be recorded', { receiptId, leg });
