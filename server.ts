@@ -16,7 +16,8 @@ dotenv.config();
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT || 3000);
+  const HOST = process.env.HOST || '127.0.0.1';
 
   // Use explicit manual CORS headers with precise support for credentials and instant preflight resolution
   app.use(cors({ origin: true, credentials: true }));
@@ -1124,7 +1125,7 @@ Draft responses thoughtfully based only on the query contexts provided and your 
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, HOST, () => {
     console.log(`Server running on http://localhost:${PORT}`);
     try {
       const ai = getGoogleGenAI();
