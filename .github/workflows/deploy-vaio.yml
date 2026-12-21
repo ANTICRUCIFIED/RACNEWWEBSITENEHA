@@ -1,65 +1,39 @@
-name: Build and Deploy Corporate Website to VAIO Server
-
+# Legacy filename retained so the old VAIO deploy workflow is replaced.
+# No automatic hosted-runner usage or production deployment.
+name: Validate corporate website release for OCI
 on:
-  push:
-    branches: ["main"]
-
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: website-oci-validation-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  deploy:
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
-      TARGET_DIR: /var/www/website
-
+      VITE_API_BASE_URL: ""
+      RACFORGE_PUBLIC_AI_ENABLED: "false"
+      RACFORGE_DISABLE_FIREBASE: "true"
+      MAIL_BRIDGE_URL: ""
+      MAIL_RELAY_SECRET: ""
+      BOT_SECRET_TOKEN: ""
+      GEMINI_API_KEY: ""
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - name: Point API base URL to same-origin VAIO proxy
-        run: |
-          python3 - << "PY"
-          import pathlib
-          p = pathlib.Path("src/lib/utils.ts")
-          if p.exists():
-              p.write_text(p.read_text().replace("https://racnewwebsiteneha.vercel.app", ""))
-          PY
-
-      - name: Install dependencies and build
-        env:
-          VITE_API_BASE_URL: ""
-        run: |
-          npm install --legacy-peer-deps
-          npm run build
-
-      - name: Connect to Tailscale network
-        uses: tailscale/github-action@v4
-        with:
-          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
-          ping: ${{ secrets.VAIO_TAILSCALE_IP }}
-
-      - name: Sync static dist/ and backend source to VAIO
-        env:
-          SSH_KEY: ${{ secrets.VAIO_SSH_KEY }}
-          SERVER_IP: ${{ secrets.VAIO_TAILSCALE_IP }}
-        run: |
-          mkdir -p ~/.ssh
-          printf "%s\n" "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          rsync -az --delete \
-            --exclude ".git" \
-            --exclude "server.cjs" \
-            --exclude "server.cjs.map" \
-            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
-            dist/ "racforge@${SERVER_IP}:${TARGET_DIR}/"
-          rsync -az --delete \
-            --exclude ".git" \
-            --exclude "node_modules" \
-            --exclude "dist" \
-            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
-            ./ "racforge@${SERVER_IP}:/tmp/website-stage/"
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "racforge@${SERVER_IP}" \
-            "sudo /usr/local/bin/vaio-portal-deploy.sh website /tmp/website-stage/"
+      - name: Reproduce locked dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Contact receipt idempotency
+        run: ./node_modules/.bin/tsx scripts/test-contact-delivery.ts
+      - name: Build candidate
+        run: npm run build
+      - name: Isolated public API and private-file guards
+        run: bash scripts/test-oci-public-guards.sh
