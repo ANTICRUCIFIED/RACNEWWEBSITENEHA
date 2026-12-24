@@ -938,7 +938,7 @@ Draft responses thoughtfully based only on the query contexts provided and your 
         }
       } else {
         try {
-          const inquiriesDir = path.join(process.cwd(), 'src', 'data');
+          const inquiriesDir = '/var/lib/racforge-website';
           if (!fs.existsSync(inquiriesDir)) {
             fs.mkdirSync(inquiriesDir, { recursive: true });
           }
@@ -1112,7 +1112,7 @@ Draft responses thoughtfully based only on the query contexts provided and your 
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, '127.0.0.1', () => {
     console.log(`Server running on http://localhost:${PORT}`);
     try {
       const ai = getGoogleGenAI();
